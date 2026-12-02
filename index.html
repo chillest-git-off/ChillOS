@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#073642">
+    <title>ChillOS — Web Desktop</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Tiny5&family=Tiny5+Duo&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <main class="desktop" id="desktop">
+      <canvas class="wallpaper-shader" id="wallpaper-shader" aria-hidden="true"></canvas>
+      <div class="desktop-top">
+        <div class="brand"><span class="brand-mark">C</span><span>ChillOS</span></div>
+        <button type="button" class="btn arrange-windows" aria-haspopup="menu" title="Arrange open windows">▦ Arrange</button>
+        <div class="top-status"><span class="status-dot"></span><span id="top-date"></span></div>
+      </div>
+      <section class="desktop-icons" aria-label="Desktop apps">
+        <button class="desktop-icon" data-app="files"><span class="app-icon icon-files">📁</span><span>Files</span></button>
+        <button class="desktop-icon" data-app="browser"><span class="app-icon icon-browser">🌐</span><span>Browser</span></button>
+        <button class="desktop-icon" data-app="editor"><span class="app-icon icon-editor">📝</span><span>Editor</span></button>
+        <button class="desktop-icon" data-app="calculator"><span class="app-icon icon-calculator">🧮</span><span>Calculator</span></button>
+        <button class="desktop-icon" data-app="settings"><span class="app-icon icon-settings">⚙️</span><span>Settings</span></button>
+        <button class="desktop-icon" data-app="calendar"><span class="app-icon icon-calendar">📅</span><span>Calendar</span></button>
+        <button class="desktop-icon" data-app="converter"><span class="app-icon icon-converter">📏</span><span>Converter</span></button>
+        <button class="desktop-icon" data-app="media"><span class="app-icon icon-media">🖼️</span><span>Media Viewer</span></button>
+      </section>
+      <section class="desktop-file-shortcuts" aria-label="Desktop file shortcuts"></section>
+      <section class="window-layer" id="window-layer" aria-live="polite"></section>
+      <section class="start-menu" id="start-menu" aria-label="Start menu" hidden>
+        <div class="start-menu-heading">
+          <span class="start-menu-mark">C</span>
+          <div><strong>ChillOS</strong><small>Your apps</small></div>
+        </div>
+        <label class="start-menu-search">
+          <span aria-hidden="true">⌕</span>
+          <input type="search" id="start-menu-search" placeholder="Search apps..." aria-label="Search apps">
+        </label>
+        <div class="start-menu-section-title">Pinned</div>
+        <div class="start-menu-apps">
+          <button type="button" class="start-menu-app" data-app="files"><span>📁</span><span>Files</span></button>
+          <button type="button" class="start-menu-app" data-app="browser"><span>🌐</span><span>Browser</span></button>
+          <button type="button" class="start-menu-app" data-app="editor"><span>📝</span><span>Text Editor</span></button>
+          <button type="button" class="start-menu-app" data-app="calculator"><span>🧮</span><span>Calculator</span></button>
+          <button type="button" class="start-menu-app" data-app="settings"><span>⚙️</span><span>Settings</span></button>
+          <button type="button" class="start-menu-app" data-app="calendar"><span>📅</span><span>Calendar</span></button>
+          <button type="button" class="start-menu-app" data-app="converter"><span>📏</span><span>Converter</span></button>
+          <button type="button" class="start-menu-app" data-app="media"><span>🖼️</span><span>Media Viewer</span></button>
+        </div>
+        <div class="start-menu-empty" hidden>No apps match your search.</div>
+        <button type="button" class="start-menu-desktop" id="show-desktop">▱ <span>Show desktop</span></button>
+      </section>
+      <section class="welcome-overlay" id="welcome-overlay" aria-label="Welcome to ChillOS" aria-modal="true" role="dialog" hidden>
+        <div class="welcome-card">
+          <div class="welcome-kicker"><span class="welcome-mark">C</span> CHILLOS QUICK TOUR</div>
+          <div class="welcome-progress" id="welcome-progress" aria-label="Tour progress"></div>
+          <h1 class="welcome-title" id="welcome-title"></h1>
+          <p class="welcome-description" id="welcome-description"></p>
+          <div class="welcome-tip" id="welcome-tip"></div>
+          <footer class="welcome-footer">
+            <button type="button" class="welcome-skip" id="welcome-skip">Skip tour</button>
+            <div class="welcome-navigation">
+              <button type="button" class="btn welcome-back" id="welcome-back">Back</button>
+              <button type="button" class="btn primary" id="welcome-next">Next</button>
+            </div>
+          </footer>
+        </div>
+      </section>
+      <nav class="dock" aria-label="App dock">
+        <button class="dock-button home-button" id="home-button" aria-label="Open Start menu" aria-expanded="false" aria-controls="start-menu" title="Start menu"><span>◈</span></button>
+        <span class="dock-separator"></span>
+        <button class="dock-button" data-app="files" aria-label="Files" title="Files">📁</button>
+        <button class="dock-button" data-app="browser" aria-label="Browser" title="Browser">🌐</button>
+        <button class="dock-button" data-app="editor" aria-label="Editor" title="Editor">📝</button>
+        <button class="dock-button" data-app="calculator" aria-label="Calculator" title="Calculator">🧮</button>
+        <button class="dock-button" data-app="settings" aria-label="Settings" title="Settings">⚙️</button>
+        <button class="dock-button" data-app="calendar" aria-label="Calendar" title="Calendar">📅</button>
+        <button class="dock-button" data-app="converter" aria-label="Unit Converter" title="Unit Converter">📏</button>
+        <button class="dock-button" data-app="media" aria-label="Media Viewer" title="Media Viewer">🖼️</button>
+        <span class="dock-spacer"></span>
+        <div class="dock-clock" id="dock-clock"></div>
+      </nav>
+    </main>
+    <script src="main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "name": "chillos-web-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node server.mjs"
+  },
+  "overrides": {
+    "tar": "^8.0.2"
+  },
+  "dependencies": {
+    "@mercuryworkshop/proxy-bootstrap": "0.0.5",
+    "@mercuryworkshop/wisp-js": "0.4.1"
+  }
+}
