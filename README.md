@@ -8,11 +8,12 @@ The Calendar & Tasks app keeps a day-by-day checklist in browser storage. The
 Unit Converter works offline with common length, mass, volume, and temperature
 units.
 
-Use **Arrange** in the top bar to tile or cascade open windows, or center the
-active window. Switching layouts restores windows' previous sizes before
-applying the new layout; drag a title bar to reposition a window manually. Drag
-the edges or corners of a window to resize it. Maximized windows cannot be
-resized until restored.
+Use the dock's **Arrange windows** button to snap the active window left or
+right, put open windows side by side, tile or cascade them, or center the active
+window. Drag a window title bar to a screen edge or corner to snap it there;
+drag to the top edge to maximize. Switching layouts restores windows' previous
+sizes before applying the new layout. Drag the edges or corners of a window to
+resize it. Maximized windows cannot be resized until restored.
 
 The interface uses Tiny5 for regular text and Tiny5 Duo for headings and bold
 text. These fonts load from Google Fonts; system fonts are used if they are
@@ -30,8 +31,15 @@ the system's reduced-motion preference.
 Settings includes a **Window glass** toggle for translucent, blurred app windows.
 
 The Browser opens on a built-in home page with web search and quick links. Use
-the **+** button or **Ctrl/Command+T** to add tabs. Open tab addresses and the
-active tab are saved in this browser and restored on the next visit.
+the **+** button or **Ctrl/Command+T** to add tabs. Bookmark the current page
+with the star button or **Ctrl/Command+D**; bookmarks are saved in this browser,
+shown in the bookmarks bar and home page, and can be renamed or removed from
+their context menu. Open tab addresses and the active tab are also saved in this
+browser and restored on the next visit. Choose Scramjet or Ultraviolet as the
+preferred proxy in the Browser; if the preferred engine cannot initialize,
+ChillOS tries the other before falling back to direct iframe navigation.
+Ultraviolet is archived and unsupported upstream, and is included as a legacy
+fallback.
 
 The **Media Viewer** opens common image formats and browser-supported video and
 audio formats, including WAV and MP3.
@@ -51,12 +59,13 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3030`. This Node server provides Scramjet's service
-worker, proxy transport, and WebSocket endpoint as well as the ChillOS files.
+Open `http://localhost:3030`. This Node server provides the proxy service
+workers, browser bundles, and WebSocket endpoint as well as the ChillOS files.
 On first startup it downloads Scramjet's compatible browser bundles from npm,
 so the server needs network access to `registry.npmjs.org`. The Browser uses
-Scramjet through this server; when running from a static host without the
-Scramjet endpoints, it falls back to direct iframe navigation.
+Scramjet or the optional legacy Ultraviolet integration through this server;
+when running from a static host without the proxy endpoints, it falls back to
+direct iframe navigation.
 
 The server binds to `127.0.0.1` by default, and its proxy blocks connections to
 private and loopback IP addresses. To expose it on a network, set a strong
@@ -98,7 +107,7 @@ shortcuts are saved in this browser; text and code files open in the editor, and
 shortcuts can be removed from their right-click menu. Reconnect the same folder
 to use them. Drag app icons and desktop file shortcuts to place them anywhere
 on the desktop; they snap to a grid, and their positions are saved in this
-browser while staying clear of the top bar and taskbar. Focus an icon and use
+browser while staying clear of the taskbar. Focus an icon and use
 **Alt+Arrow keys** to move it one grid space, or hold **Shift** to move two.
 Reorder app buttons in the taskbar by
 dragging them, or focus a button and press **Alt+Left/Right**. The taskbar order
@@ -114,6 +123,7 @@ Use **Ctrl** (or **Command** on macOS) while working in an app window:
 | Desktop | Alt+Arrow keys | Move the focused desktop icon one grid space; Shift moves two |
 | Browser | Ctrl/Command+L | Focus and select the address |
 | Browser | Ctrl/Command+R | Reload the page |
+| Browser | Ctrl/Command+D | Bookmark or remove the current page |
 | Browser | Ctrl/Command+T | New tab |
 | Browser | Ctrl/Command+W | Close current tab |
 | Browser | Alt+Home | Open the home page |

@@ -13,16 +13,19 @@
   };
   const TRASH_RETENTION_MS = 5 * 24 * 60 * 60 * 1000;
   const BROWSER_TABS_KEY = "chillos-browser-tabs";
+  const BROWSER_BOOKMARKS_KEY = "chillos-browser-bookmarks";
+  const MAX_BROWSER_BOOKMARKS = 100;
   const CALENDAR_TASKS_KEY = "chillos-calendar-tasks";
   const DOCK_ORDER_KEY = "chillos-dock-order";
   const DESKTOP_SHORTCUTS_KEY = "chillos-desktop-shortcuts";
   const DESKTOP_ICON_LAYOUT_KEY = "chillos-desktop-icon-layout";
   const DESKTOP_ICON_GRID_SIZE = 88;
   const DESKTOP_ICON_GRID_X = 8;
-  const DESKTOP_ICON_GRID_Y = 56;
+  const DESKTOP_ICON_GRID_Y = 16;
   const MAX_BROWSER_TABS = 20;
   const WALLPAPER_OPTIONS = ["teal", "sunset", "forest", "midnight", "mountains", "synthwave", "aurora", "shader-flow", "shader-nebula"];
   const layer = document.getElementById("window-layer");
+  const snapPreview = document.getElementById("window-snap-preview");
   const startMenu = document.getElementById("start-menu");
   const startMenuButton = document.getElementById("home-button");
   const welcomeOverlay = document.getElementById("welcome-overlay");
@@ -448,11 +451,12 @@
         accent: localStorage.getItem("chillos-accent") || "orange",
         wallpaper: localStorage.getItem("chillos-wallpaper") || "teal",
         windowGlass: localStorage.getItem("chillos-window-glass") !== "false",
+        proxyProvider: localStorage.getItem("chillos-proxy-provider") === "ultraviolet" ? "ultraviolet" : "scramjet",
         welcomeCompleted: localStorage.getItem("chillos-welcome-completed") === "true"
       };
     } catch (error) {
       console.warn("Could not load preferences:", error);
-      return { theme: "dark", accent: "orange", wallpaper: "teal", windowGlass: true, welcomeCompleted: false };
+      return { theme: "dark", accent: "orange", wallpaper: "teal", windowGlass: true, proxyProvider: "scramjet", welcomeCompleted: false };
     }
   }
 
@@ -633,6 +637,7 @@
       localStorage.setItem("chillos-accent", settings.accent);
       localStorage.setItem("chillos-wallpaper", settings.wallpaper);
       localStorage.setItem("chillos-window-glass", String(settings.windowGlass));
+      localStorage.setItem("chillos-proxy-provider", settings.proxyProvider);
       localStorage.setItem("chillos-welcome-completed", String(settings.welcomeCompleted));
     } catch (error) {
       console.warn("Could not save preferences:", error);
@@ -672,7 +677,7 @@
     element.dataset.app = appId;
     element.dataset.windowId = id;
     element.style.width = `min(${app.width}px, calc(100vw - 36px))`;
-    element.style.height = `min(${app.height}px, calc(100vh - 150px))`;
+    element.style.height = `min(${app.height}px, calc(100vh - 118px))`;
     const windowHeader = appId === "editor"
       ? `<span class="editor-title-label">Text</span>
         <button type="button" class="editor-menu-toggle" aria-label="Toggle sidebar" title="Toggle sidebar">☰</button>
@@ -730,10 +735,20 @@
         <button class="btn browser-forward" title="Forward" aria-label="Forward">→</button>
         <button class="btn browser-reload" title="Reload" aria-label="Reload">↻</button>
         <button class="btn browser-home-button" title="Home" aria-label="Home">⌂</button>
+        <button class="btn browser-bookmark-toggle" title="Bookmark this page" aria-label="Bookmark this page" aria-pressed="false" disabled>☆</button>
         <input class="browser-url" type="text" value="" placeholder="Search or enter an address" aria-label="Address or search">
         <button class="btn primary browser-go">Go</button>
       </div>
-      <div class="browser-hint">Scramjet loads pages through the local proxy. Some sites may still restrict access.</div>
+      <nav class="browser-bookmarks" aria-label="Bookmarks"></nav>
+      <div class="browser-hint">
+        <span class="browser-proxy-status" aria-live="polite">If the preferred proxy cannot start, ChillOS tries the other.</span>
+        <label class="browser-proxy-choice">Proxy
+          <select class="browser-proxy-setting" aria-label="Preferred web proxy">
+            <option value="scramjet">Scramjet first</option>
+            <option value="ultraviolet">Ultraviolet first</option>
+          </select>
+        </label>
+      </div>
       <div class="browser-frame-wrap">
         <div class="browser-home">
           <div class="browser-home-content">
@@ -749,6 +764,10 @@
               <button type="button" class="browser-home-link" data-url="https://www.wikipedia.org">Wikipedia</button>
               <button type="button" class="browser-home-link" data-url="https://developer.mozilla.org">MDN</button>
             </div>
+            <section class="browser-home-bookmarks" aria-label="Your bookmarks" hidden>
+              <h2>Your bookmarks</h2>
+              <div class="browser-home-bookmark-list"></div>
+            </section>
           </div>
         </div>
       </div>`;
@@ -927,15 +946,19 @@
       }
     }
 
-    if (layout === "tile") {
-      const columns = Math.ceil(Math.sqrt(openWindows.length));
+    if (layout === "tile" || layout === "side-by-side") {
+      const columns = layout === "side-by-side"
+        ? openWindows.length
+        : Math.ceil(Math.sqrt(openWindows.length));
       const rows = Math.ceil(openWindows.length / columns);
       const gap = 10;
       const cellWidth = (width - gap * (columns + 1)) / columns;
-      const cellHeight = (height - gap * (rows + 1)) / rows;
+      const cellHeight = layout === "side-by-side"
+        ? height - gap * 2
+        : (height - gap * (rows + 1)) / rows;
       openWindows.forEach((element, index) => {
         const column = index % columns;
-        const row = Math.floor(index / columns);
+        const row = layout === "side-by-side" ? 0 : Math.floor(index / columns);
         element.classList.add("window-tiled");
         element.style.left = `${gap + column * (cellWidth + gap)}px`;
         element.style.top = `${gap + row * (cellHeight + gap)}px`;
@@ -967,6 +990,91 @@
     activeWindow.style.left = `${Math.max(0, (bounds.width - rect.width) / 2)}px`;
     activeWindow.style.top = `${Math.max(0, (bounds.height - rect.height) / 2)}px`;
     focusWindow(activeWindow);
+  }
+
+  function getWindowSnapZone(clientX, clientY) {
+    const bounds = layer.getBoundingClientRect();
+    const edgeSize = Math.max(16, Math.min(24, Math.min(bounds.width, bounds.height) * 0.035));
+    const left = clientX - bounds.left <= edgeSize;
+    const right = bounds.right - clientX <= edgeSize;
+    const top = clientY - bounds.top <= edgeSize;
+    const bottom = bounds.bottom - clientY <= edgeSize;
+    if (top && left) return "top-left";
+    if (top && right) return "top-right";
+    if (bottom && left) return "bottom-left";
+    if (bottom && right) return "bottom-right";
+    if (top) return "maximize";
+    if (left) return "left";
+    if (right) return "right";
+    return null;
+  }
+
+  function getWindowSnapGeometry(zone) {
+    const width = layer.clientWidth;
+    const height = layer.clientHeight;
+    const gap = 8;
+    const halfWidth = (width - gap) / 2;
+    const halfHeight = (height - gap) / 2;
+    if (zone === "left") return { left: 0, top: 0, width: halfWidth, height };
+    if (zone === "right") return { left: halfWidth + gap, top: 0, width: halfWidth, height };
+    if (zone === "top-left") return { left: 0, top: 0, width: halfWidth, height: halfHeight };
+    if (zone === "top-right") return { left: halfWidth + gap, top: 0, width: halfWidth, height: halfHeight };
+    if (zone === "bottom-left") return { left: 0, top: halfHeight + gap, width: halfWidth, height: halfHeight };
+    return { left: halfWidth + gap, top: halfHeight + gap, width: halfWidth, height: halfHeight };
+  }
+
+  function updateWindowSnapPreview(zone) {
+    if (!zone) {
+      snapPreview.hidden = true;
+      return;
+    }
+    if (zone === "maximize") {
+      snapPreview.style.left = "0";
+      snapPreview.style.top = "0";
+      snapPreview.style.width = `${layer.clientWidth}px`;
+      snapPreview.style.height = `${layer.clientHeight}px`;
+    } else {
+      const geometry = getWindowSnapGeometry(zone);
+      snapPreview.style.left = `${geometry.left}px`;
+      snapPreview.style.top = `${geometry.top}px`;
+      snapPreview.style.width = `${geometry.width}px`;
+      snapPreview.style.height = `${geometry.height}px`;
+    }
+    snapPreview.hidden = false;
+  }
+
+  function snapWindow(element, zone) {
+    if (zone === "maximize") {
+      if (!element.classList.contains("maximized")) {
+        element.querySelector(".maximize-window").click();
+      }
+      return;
+    }
+    if (element.classList.contains("maximized")) {
+      element.querySelector(".maximize-window").click();
+    }
+    if (!element._arrangeGeometry) {
+      element._arrangeGeometry = Object.fromEntries(
+        ["left", "top", "right", "bottom", "width", "height", "transform"]
+          .map(property => [property, element.style[property]])
+      );
+    }
+    const geometry = getWindowSnapGeometry(zone);
+    element.classList.add("window-tiled");
+    element.style.left = `${geometry.left}px`;
+    element.style.top = `${geometry.top}px`;
+    element.style.width = `${geometry.width}px`;
+    element.style.height = `${geometry.height}px`;
+    element.style.transform = "none";
+  }
+
+  function snapActiveWindow(zone) {
+    const element = windows.get(focusedAppId)?.element;
+    if (!element || element.hidden) {
+      showToast("Open a window before arranging.");
+      return;
+    }
+    snapWindow(element, zone);
   }
 
   function attachWindowControls(element, appId) {
@@ -1071,21 +1179,30 @@
     const titlebar = element.querySelector(".window-titlebar");
     titlebar.addEventListener("pointerdown", event => {
       if (event.target.closest(".window-controls, button, input") || element.classList.contains("maximized")) return;
-      delete element._arrangeGeometry;
       element.classList.remove("window-tiled");
       const rect = element.getBoundingClientRect();
+      const layerBounds = layer.getBoundingClientRect();
       const offsetX = event.clientX - rect.left;
       const offsetY = event.clientY - rect.top;
       titlebar.setPointerCapture(event.pointerId);
+      let snapZone = null;
       const move = moveEvent => {
-        element.style.left = `${Math.max(0, Math.min(window.innerWidth - 100, moveEvent.clientX - offsetX))}px`;
-          element.style.top = `${Math.max(0, Math.min(window.innerHeight - 100, moveEvent.clientY - offsetY - 48))}px`;
+        element.style.left = `${Math.max(0, Math.min(layer.clientWidth - 100, moveEvent.clientX - layerBounds.left - offsetX))}px`;
+        element.style.top = `${Math.max(0, Math.min(layer.clientHeight - 100, moveEvent.clientY - layerBounds.top - offsetY))}px`;
         element.style.transform = "none";
+        snapZone = getWindowSnapZone(moveEvent.clientX, moveEvent.clientY);
+        updateWindowSnapPreview(snapZone);
       };
-      const end = () => {
+      const end = pointerEvent => {
         titlebar.removeEventListener("pointermove", move);
         titlebar.removeEventListener("pointerup", end);
         titlebar.removeEventListener("pointercancel", end);
+        snapPreview.hidden = true;
+        if (pointerEvent.type === "pointerup") {
+          snapZone = getWindowSnapZone(pointerEvent.clientX, pointerEvent.clientY);
+          if (snapZone) snapWindow(element, snapZone);
+          else delete element._arrangeGeometry;
+        }
       };
       titlebar.addEventListener("pointermove", move);
       titlebar.addEventListener("pointerup", end);
@@ -1220,6 +1337,12 @@
     const homeInput = element.querySelector(".browser-home-input");
     const frameWrap = element.querySelector(".browser-frame-wrap");
     const tabStrip = element.querySelector(".browser-tabs");
+    const bookmarkStrip = element.querySelector(".browser-bookmarks");
+    const bookmarkToggle = element.querySelector(".browser-bookmark-toggle");
+    const homeBookmarkSection = element.querySelector(".browser-home-bookmarks");
+    const homeBookmarkList = element.querySelector(".browser-home-bookmark-list");
+    const proxySelector = element.querySelector(".browser-proxy-setting");
+    const proxyStatus = element.querySelector(".browser-proxy-status");
     let nextTabNumber = 0;
     const makeTabId = () => `browser-tab-${Date.now()}-${++nextTabNumber}`;
     const isWebUrl = value => {
@@ -1230,11 +1353,14 @@
         return false;
       }
     };
-    const defaultTab = () => ({ id: makeTabId(), url: "", frame: null });
+    const defaultTab = () => ({ id: makeTabId(), url: "", faviconUrl: "", frame: null });
     let tabs = [];
+    let bookmarks = [];
     let activeTabId = "";
     let controllerPromise = null;
+    let ultravioletPromise = null;
     let proxyNoticeShown = false;
+    proxySelector.value = settings.proxyProvider;
     try {
       const saved = JSON.parse(localStorage.getItem(BROWSER_TABS_KEY) || "null");
       if (saved && Array.isArray(saved.tabs)) {
@@ -1243,7 +1369,7 @@
           if (!tab || typeof tab.id !== "string" || seen.has(tab.id)) return [];
           if (tab.url !== "" && (typeof tab.url !== "string" || !isWebUrl(tab.url))) return [];
           seen.add(tab.id);
-          return [{ id: tab.id, url: tab.url, frame: null }];
+          return [{ id: tab.id, url: tab.url, faviconUrl: "", frame: null }];
         });
         if (typeof saved.activeTabId === "string" && tabs.some(tab => tab.id === saved.activeTabId)) {
           activeTabId = saved.activeTabId;
@@ -1252,10 +1378,175 @@
     } catch (error) {
       console.warn("Could not restore browser tabs:", error);
     }
+    try {
+      const savedBookmarks = JSON.parse(localStorage.getItem(BROWSER_BOOKMARKS_KEY) || "[]");
+      if (Array.isArray(savedBookmarks)) {
+        const seenUrls = new Set();
+        bookmarks = savedBookmarks.slice(0, MAX_BROWSER_BOOKMARKS).flatMap(bookmark => {
+          if (!bookmark || typeof bookmark.url !== "string") return [];
+          try {
+            const url = new URL(bookmark.url);
+            if (!isWebUrl(url.href) || seenUrls.has(url.href)) return [];
+            seenUrls.add(url.href);
+            const title = typeof bookmark.title === "string" ? bookmark.title.trim().slice(0, 80) : "";
+            return [{ title: title || url.hostname, url: url.href }];
+          } catch {
+            return [];
+          }
+        });
+      }
+    } catch (error) {
+      console.warn("Could not restore browser bookmarks:", error);
+    }
     if (!tabs.length) tabs = [defaultTab()];
     if (!activeTabId) activeTabId = tabs[0].id;
 
     const currentTab = () => tabs.find(tab => tab.id === activeTabId);
+    const saveBookmarks = () => {
+      try {
+        localStorage.setItem(BROWSER_BOOKMARKS_KEY, JSON.stringify(bookmarks));
+        return true;
+      } catch (error) {
+        console.error("Could not save browser bookmarks:", error);
+        showToast("Bookmarks could not be saved in this browser.");
+        return false;
+      }
+    };
+    const removeBookmark = url => {
+      const index = bookmarks.findIndex(bookmark => bookmark.url === url);
+      if (index < 0) return;
+      const [removed] = bookmarks.splice(index, 1);
+      if (!saveBookmarks()) {
+        bookmarks.splice(index, 0, removed);
+        renderBookmarks();
+        return;
+      }
+      renderBookmarks();
+      showToast("Bookmark removed.");
+    };
+    const createBookmarkButton = (bookmark, homeButton = false) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = homeButton ? "browser-home-bookmark" : "browser-bookmark";
+      button.title = `${bookmark.title} — ${bookmark.url}`;
+      button.setAttribute("aria-label", `Open bookmark ${bookmark.title}`);
+      const favicon = document.createElement("img");
+      favicon.className = "browser-bookmark-favicon";
+      favicon.alt = "";
+      favicon.referrerPolicy = "no-referrer";
+      favicon.src = new URL("/favicon.ico", bookmark.url).href;
+      favicon.addEventListener("error", () => { favicon.hidden = true; });
+      const label = document.createElement("span");
+      label.textContent = bookmark.title;
+      button.append(favicon, label);
+      button.addEventListener("click", () => navigate(bookmark.url));
+      button.addEventListener("contextmenu", event => showContextMenu(event, [
+        { label: "Open bookmark", action: () => navigate(bookmark.url) },
+        { label: "Open in new tab", action: () => createTab(bookmark.url) },
+        { label: "Rename bookmark", action: () => {
+          const title = prompt("Bookmark name:", bookmark.title)?.trim().slice(0, 80);
+          if (!title) return;
+          const previousTitle = bookmark.title;
+          bookmark.title = title;
+          if (!saveBookmarks()) bookmark.title = previousTitle;
+          renderBookmarks();
+        } },
+        { label: "Remove bookmark", action: () => removeBookmark(bookmark.url) }
+      ]));
+      return button;
+    };
+    const renderBookmarks = () => {
+      bookmarkStrip.replaceChildren();
+      if (bookmarks.length) {
+        bookmarks.forEach(bookmark => bookmarkStrip.append(createBookmarkButton(bookmark)));
+      } else {
+        const empty = document.createElement("span");
+        empty.className = "browser-bookmarks-empty";
+        empty.textContent = "Bookmark pages with the ☆ button";
+        bookmarkStrip.append(empty);
+      }
+      homeBookmarkList.replaceChildren();
+      bookmarks.forEach(bookmark => homeBookmarkList.append(createBookmarkButton(bookmark, true)));
+      homeBookmarkSection.hidden = bookmarks.length === 0;
+
+      const tab = currentTab();
+      const currentUrl = tab?.url ? new URL(tab.url).href : "";
+      const isBookmarked = Boolean(currentUrl && bookmarks.some(bookmark => bookmark.url === currentUrl));
+      bookmarkToggle.disabled = !tab?.url;
+      bookmarkToggle.textContent = isBookmarked ? "★" : "☆";
+      bookmarkToggle.classList.toggle("is-bookmarked", isBookmarked);
+      bookmarkToggle.setAttribute("aria-pressed", String(isBookmarked));
+      bookmarkToggle.title = isBookmarked ? "Remove bookmark" : "Bookmark this page";
+      bookmarkToggle.setAttribute("aria-label", bookmarkToggle.title);
+    };
+    const toggleCurrentBookmark = () => {
+      const tab = currentTab();
+      if (!tab?.url) {
+        showToast("Open a web page before adding a bookmark.");
+        return;
+      }
+      const url = new URL(tab.url).href;
+      const existing = bookmarks.find(bookmark => bookmark.url === url);
+      if (existing) {
+        removeBookmark(existing.url);
+        return;
+      }
+      if (bookmarks.length >= MAX_BROWSER_BOOKMARKS) {
+        showToast(`You can save up to ${MAX_BROWSER_BOOKMARKS} bookmarks.`);
+        return;
+      }
+      let title;
+      try {
+        title = tab.frame?.contentDocument?.title?.trim();
+      } catch {
+        title = "";
+      }
+      if (!title) title = new URL(tab.url).hostname.replace(/^www\./, "");
+      bookmarks.unshift({ title: title.slice(0, 80), url });
+      if (!saveBookmarks()) {
+        bookmarks.shift();
+        renderBookmarks();
+        return;
+      }
+      renderBookmarks();
+      showToast("Bookmark added.");
+    };
+    const withTimeout = (promise, description, milliseconds = 10000) => {
+      let timeout;
+      return Promise.race([
+        promise,
+        new Promise((_, reject) => {
+          timeout = setTimeout(() => reject(new Error(`${description} timed out.`)), milliseconds);
+        })
+      ]).finally(() => clearTimeout(timeout));
+    };
+    const browserScripts = new Map();
+    const loadBrowserScript = source => {
+      if (browserScripts.has(source)) return browserScripts.get(source);
+      const promise = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = new URL(source, location.href).href;
+        const timeout = setTimeout(() => {
+          script.remove();
+          reject(new Error(`Loading ${source} timed out.`));
+        }, 10000);
+        script.onload = () => {
+          clearTimeout(timeout);
+          resolve();
+        };
+        script.onerror = () => {
+          clearTimeout(timeout);
+          script.remove();
+          reject(new Error(`${source} is unavailable on this host.`));
+        };
+        document.head.append(script);
+      }).catch(error => {
+        browserScripts.delete(source);
+        throw error;
+      });
+      browserScripts.set(source, promise);
+      return promise;
+    };
     const persistTabs = () => {
       try {
         localStorage.setItem(BROWSER_TABS_KEY, JSON.stringify({
@@ -1285,10 +1576,63 @@
           if (typeof window.initBootstrap !== "function") {
             throw new Error("Scramjet bootstrap did not initialize.");
           }
-          return window.initBootstrap();
-        })();
+          return await withTimeout(window.initBootstrap(), "Scramjet initialization");
+        })().catch(error => {
+          controllerPromise = null;
+          throw error;
+        });
       }
       return controllerPromise;
+    };
+    const getUltraviolet = () => {
+      if (!ultravioletPromise) {
+        ultravioletPromise = (async () => {
+          if (!("serviceWorker" in navigator) || !window.isSecureContext) {
+            throw new Error("Ultraviolet requires HTTPS or localhost with service worker support.");
+          }
+          if (!window.BareMux?.BareMuxConnection) await loadBrowserScript("/baremux/index.js");
+          if (!window.Ultraviolet) await loadBrowserScript("/uv/uv.bundle.js");
+          if (!window.__uv$config) await loadBrowserScript("/uv/uv.config.js");
+          if (!window.BareMux?.BareMuxConnection || !window.Ultraviolet || !window.__uv$config) {
+            throw new Error("Ultraviolet browser bundles did not initialize.");
+          }
+
+          const connection = new window.BareMux.BareMuxConnection("/baremux/worker.js");
+          const websocketProtocol = location.protocol === "https:" ? "wss:" : "ws:";
+          await connection.setTransport("/epoxy/index.mjs", [
+            { wisp: `${websocketProtocol}//${location.host}/wisp/` }
+          ]);
+          const registration = await navigator.serviceWorker.register("/uv/sw.js", { scope: "/uv/" });
+          const worker = registration.installing || registration.waiting || registration.active;
+          if (!worker) throw new Error("Ultraviolet service worker did not start.");
+          if (worker.state !== "activated") {
+            await new Promise((resolve, reject) => {
+              const finish = error => {
+                clearTimeout(timeout);
+                worker.removeEventListener("statechange", onStateChange);
+                if (error) reject(error);
+                else resolve();
+              };
+              const onStateChange = () => {
+                if (worker.state === "activated") finish();
+                else if (worker.state === "redundant") finish(new Error("Ultraviolet service worker failed to activate."));
+              };
+              const timeout = setTimeout(() => finish(new Error("Ultraviolet service worker activation timed out.")), 10000);
+              worker.addEventListener("statechange", onStateChange);
+              onStateChange();
+            });
+          }
+          return {
+            navigate(frame, url) {
+              frame.src = `${window.__uv$config.prefix}${window.__uv$config.encodeUrl(url)}`;
+            }
+          };
+        })().catch(error => {
+          ultravioletPromise = null;
+          throw error;
+        });
+      }
+      return ultravioletPromise;
     };
     const getFrame = tab => {
       if (tab.frame) return tab.frame;
@@ -1300,54 +1644,119 @@
       frameWrap.append(frame);
       tab.frame = frame;
       frame.addEventListener("load", () => {
-        if (tab.scramjetFrame) return;
-        try {
-          const currentUrl = frame.contentWindow.location.href;
-          if (tab.url && isWebUrl(currentUrl) && tab.url !== currentUrl) {
-            tab.url = currentUrl;
-            if (currentTab() === tab) input.value = currentUrl;
-            renderTabs();
-            persistTabs();
+        if (!tab.scramjetFrame && tab.activeProxyProvider !== "ultraviolet") {
+          try {
+            const currentUrl = frame.contentWindow.location.href;
+            if (tab.url && isWebUrl(currentUrl) && tab.url !== currentUrl) {
+              tab.url = currentUrl;
+              if (currentTab() === tab) input.value = currentUrl;
+              persistTabs();
+            }
+          } catch {
+            // Cross-origin pages cannot expose their final URL to the parent app.
           }
-        } catch {
-          // Cross-origin pages cannot expose their final URL to the parent app.
         }
+        updateTabFavicon(tab);
       });
       return frame;
+    };
+    const updateTabFavicon = tab => {
+      if (!tab.url) {
+        tab.faviconUrl = "";
+      } else {
+        tab.faviconUrl = new URL("/favicon.ico", tab.url).href;
+        try {
+          const icon = tab.frame?.contentDocument?.querySelector('link[rel~="icon" i], link[rel~="shortcut" i]');
+          if (icon?.getAttribute("href")) {
+            const candidate = new URL(icon.getAttribute("href"), tab.url);
+            if (isWebUrl(candidate.href)) tab.faviconUrl = candidate.href;
+          }
+        } catch {
+          // Cross-origin pages may not expose their icon link.
+        }
+      }
+      const wrapper = [...tabStrip.querySelectorAll(".browser-tab")]
+        .find(item => item.dataset.tabId === tab.id);
+      const image = wrapper?.querySelector(".browser-tab-favicon");
+      if (image) {
+        image.hidden = !tab.faviconUrl;
+        if (tab.faviconUrl) image.src = tab.faviconUrl;
+        else image.removeAttribute("src");
+      }
     };
     const navigateTab = async (tab, url) => {
       const navigationId = (tab.navigationId || 0) + 1;
       tab.navigationId = navigationId;
       tab.url = url;
-      const frame = getFrame(tab);
       renderTabs();
       persistTabs();
-      try {
-        const controller = await getScramjetController();
-        if (tab.navigationId !== navigationId || !tabs.includes(tab)) return;
-        if (!tab.scramjetFrame && controller) {
-          const watcher = window.$scramjetUtils?.UrlWatcherPlugin;
-          tab.scramjetFrame = controller.createFrame(frame, {
-            plugins: watcher ? [new watcher(nextUrl => {
-              const watchedUrl = nextUrl instanceof URL ? nextUrl.href : String(nextUrl);
-              if (!isWebUrl(watchedUrl) || !tabs.includes(tab)) return;
-              tab.url = watchedUrl;
-              if (currentTab() === tab) input.value = watchedUrl;
-              renderTabs();
-              persistTabs();
-            })] : []
-          });
+      const preferredProvider = settings.proxyProvider;
+      const providers = preferredProvider === "ultraviolet"
+        ? ["ultraviolet", "scramjet"]
+        : ["scramjet", "ultraviolet"];
+      const failures = [];
+
+      for (const provider of providers) {
+        try {
+          const proxy = provider === "scramjet"
+            ? await getScramjetController()
+            : await getUltraviolet();
+          if (tab.navigationId !== navigationId || !tabs.includes(tab)) return;
+          if (tab.activeProxyProvider !== provider) {
+            tab.frame?.remove();
+            tab.frame = null;
+            tab.scramjetFrame = null;
+          }
+          const frame = getFrame(tab);
+          frame.hidden = tab !== currentTab();
+          if (provider === "scramjet") {
+            if (!tab.scramjetFrame) {
+              const watcher = window.$scramjetUtils?.UrlWatcherPlugin;
+              tab.scramjetFrame = proxy.createFrame(frame, {
+                plugins: watcher ? [new watcher(nextUrl => {
+                  const watchedUrl = nextUrl instanceof URL ? nextUrl.href : String(nextUrl);
+                  if (!isWebUrl(watchedUrl) || !tabs.includes(tab)) return;
+                  tab.url = watchedUrl;
+                  updateTabFavicon(tab);
+                  if (currentTab() === tab) input.value = watchedUrl;
+                  renderTabs();
+                  persistTabs();
+                })] : []
+              });
+            }
+            tab.scramjetFrame.go(url);
+          } else {
+            proxy.navigate(frame, url);
+          }
+          tab.activeProxyProvider = provider;
+          if (provider === preferredProvider) {
+            proxyStatus.textContent = `Using ${provider === "scramjet" ? "Scramjet" : "Ultraviolet"}; the other is available as fallback.`;
+          } else {
+            const failedProvider = preferredProvider === "scramjet" ? "Scramjet" : "Ultraviolet";
+            proxyStatus.textContent = `${failedProvider} could not start; using ${provider === "scramjet" ? "Scramjet" : "Ultraviolet"}.`;
+            showToast(`${failedProvider} could not start; using ${provider === "scramjet" ? "Scramjet" : "Ultraviolet"} instead.`);
+          }
+          return;
+        } catch (error) {
+          failures.push({ provider, error });
+          console.warn(`Could not initialize ${provider}:`, error);
         }
-        if (tab.navigationId !== navigationId) return;
-        if (tab.scramjetFrame) tab.scramjetFrame.go(url);
-        else frame.src = url;
-      } catch (error) {
-        console.error("Could not initialize Scramjet:", error);
-        if (!proxyNoticeShown) {
-          proxyNoticeShown = true;
-          showToast("Scramjet is unavailable; opening the page directly. Start ChillOS with npm run dev to enable the proxy.");
-        }
-        if (tab.navigationId === navigationId && tabs.includes(tab)) frame.src = url;
+      }
+      if (tab.navigationId !== navigationId || !tabs.includes(tab)) return;
+      if (tab.activeProxyProvider) {
+        tab.frame?.remove();
+        tab.frame = null;
+        tab.scramjetFrame = null;
+        tab.activeProxyProvider = "";
+      }
+      const frame = getFrame(tab);
+      frame.hidden = tab !== currentTab();
+      frame.src = url;
+      proxyStatus.textContent = "Both proxies could not start; opened the address directly.";
+      console.error("All configured web proxies failed to initialize:", failures);
+      if (!proxyNoticeShown) {
+        proxyNoticeShown = true;
+        showToast("Both proxy engines could not start. Opened the page directly.");
       }
     };
     const updateView = () => {
@@ -1369,6 +1778,7 @@
         item.classList.toggle("selected", selected);
         item.querySelector(".browser-tab-select").setAttribute("aria-selected", String(selected));
       });
+      renderBookmarks();
     };
     const renderTabs = () => {
       tabStrip.replaceChildren();
@@ -1382,12 +1792,22 @@
         select.className = "browser-tab-select";
         select.setAttribute("role", "tab");
         select.setAttribute("aria-selected", String(tab.id === activeTabId));
-        select.textContent = tab.url
+        const label = document.createElement("span");
+        label.className = "browser-tab-label";
+        label.textContent = tab.url
           ? (() => {
             try { return new URL(tab.url).hostname.replace(/^www\./, ""); }
             catch { return "New tab"; }
           })()
           : "New tab";
+        const favicon = document.createElement("img");
+        favicon.className = "browser-tab-favicon";
+        favicon.alt = "";
+        favicon.referrerPolicy = "no-referrer";
+        favicon.hidden = !tab.faviconUrl;
+        if (tab.faviconUrl) favicon.src = tab.faviconUrl;
+        favicon.addEventListener("error", () => { favicon.hidden = true; });
+        select.append(favicon, label);
         select.title = tab.url || "ChillOS Browser home";
         select.addEventListener("click", () => {
           activeTabId = tab.id;
@@ -1460,7 +1880,14 @@
       if (tab.url) void navigateTab(tab, tab.url);
     });
     renderTabs();
+    proxySelector.addEventListener("change", () => {
+      settings.proxyProvider = proxySelector.value;
+      void saveSettings();
+      const tab = currentTab();
+      if (tab?.url) void navigateTab(tab, tab.url);
+    });
     element.querySelector(".browser-go").addEventListener("click", () => navigate(input.value));
+    bookmarkToggle.addEventListener("click", toggleCurrentBookmark);
     input.addEventListener("keydown", event => { if (event.key === "Enter") navigate(input.value); });
     homeForm.addEventListener("submit", event => {
       event.preventDefault();
@@ -1520,6 +1947,9 @@
       } else if (primary && key === "r") {
         event.preventDefault();
         element.querySelector(".browser-reload").click();
+      } else if (primary && key === "d") {
+        event.preventDefault();
+        toggleCurrentBookmark();
       } else if (event.altKey && event.key === "Home") {
         event.preventDefault();
         element.querySelector(".browser-home-button").click();
@@ -2838,8 +3268,15 @@
   initializeDockOrder();
   renderDesktopFileShortcuts();
   window.addEventListener("resize", keepDesktopIconsVisible);
-  document.querySelector(".arrange-windows").addEventListener("click", event => {
+  document.querySelector(".arrange-windows-button").addEventListener("click", event => {
     showContextMenu(event, [
+      { label: "Snap active window left", action: () => snapActiveWindow("left") },
+      { label: "Snap active window right", action: () => snapActiveWindow("right") },
+      { label: "Snap active window top-left", action: () => snapActiveWindow("top-left") },
+      { label: "Snap active window top-right", action: () => snapActiveWindow("top-right") },
+      { label: "Snap active window bottom-left", action: () => snapActiveWindow("bottom-left") },
+      { label: "Snap active window bottom-right", action: () => snapActiveWindow("bottom-right") },
+      { label: "Put windows side by side", action: () => arrangeWindows("side-by-side") },
       { label: "Tile open windows", action: () => arrangeWindows("tile") },
       { label: "Cascade open windows", action: () => arrangeWindows("cascade") },
       { label: "Center active window", action: () => arrangeWindows("center") }
@@ -2861,7 +3298,7 @@
     startMenu.querySelector(".start-menu-empty").hidden = visibleCount > 0;
   });
   document.addEventListener("click", event => {
-    if (contextMenuElement && !contextMenuElement.contains(event.target) && !event.target.closest(".arrange-windows")) closeContextMenu();
+    if (contextMenuElement && !contextMenuElement.contains(event.target) && !event.target.closest(".arrange-windows-button")) closeContextMenu();
     if (!startMenu.hidden && !event.target.closest("#start-menu, #home-button")) closeStartMenu();
   });
   document.addEventListener("keydown", event => {
@@ -2896,7 +3333,6 @@
   function updateClock() {
     const now = new Date();
     document.getElementById("dock-clock").innerHTML = `${now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}<br>${now.toLocaleDateString([], { month: "short", day: "numeric" })}`;
-    document.getElementById("top-date").textContent = now.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
   }
 
   function openDatabase() {
@@ -2952,6 +3388,7 @@
       if (["orange", "violet", "blue", "mint", "rose"].includes(savedSettings.accent)) settings.accent = savedSettings.accent;
       if (WALLPAPER_OPTIONS.includes(savedSettings.wallpaper)) settings.wallpaper = savedSettings.wallpaper;
       if (typeof savedSettings.windowGlass === "boolean") settings.windowGlass = savedSettings.windowGlass;
+      if (["scramjet", "ultraviolet"].includes(savedSettings.proxyProvider)) settings.proxyProvider = savedSettings.proxyProvider;
       if (savedSettings.welcomeCompleted === true) {
         settings.welcomeCompleted = true;
         try {
@@ -2968,6 +3405,7 @@
         localStorage.setItem("chillos-accent", settings.accent);
         localStorage.setItem("chillos-wallpaper", settings.wallpaper);
         localStorage.setItem("chillos-window-glass", String(settings.windowGlass));
+        localStorage.setItem("chillos-proxy-provider", settings.proxyProvider);
       } catch (error) {
         console.warn("Could not update the browser preferences cache:", error);
       }
@@ -2978,6 +3416,8 @@
         settingsWindow.querySelector(".wallpaper-setting").value = settings.wallpaper;
         settingsWindow.querySelector(".window-glass-setting").checked = settings.windowGlass;
       }
+      const browserWindow = windows.get("browser")?.element;
+      if (browserWindow) browserWindow.querySelector(".browser-proxy-setting").value = settings.proxyProvider;
     } catch (error) {
       console.error("Could not load settings from the connected folder:", error);
       showToast(`Could not load System/settings.json: ${error.message}`);
